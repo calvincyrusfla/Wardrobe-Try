@@ -5,6 +5,7 @@
 const BG_URL = 'https://cdn.jsdelivr.net/npm/@imgly/background-removal@1/+esm';
 const MAX_EDGE = 1600;
 const TAG_EDGE = 768;
+const MAX_BYTES = 4000000;
 
 const CSS = `
 .cap-root{position:fixed;inset:0;z-index:99999;background:#111;color:#fff;display:flex;flex-direction:column;font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
@@ -209,12 +210,21 @@ export function capturePhoto({ kind } = {}) {
     }
 
     async function pack(canvas, type) {
-      const blob = type === 'image/png'
-        ? await toBlob(canvas, 'image/png')
-        : await toBlob(canvas, 'image/jpeg', 0.88);
+      const enc = (c) => (type === 'image/png'
+        ? toBlob(c, 'image/png')
+        : toBlob(c, 'image/jpeg', 0.88));
       const small = scaledCanvas(canvas, TAG_EDGE, '#ffffff');
       const dataUrl = small.toDataURL('image/jpeg', 0.85);
-      return { blob, dataUrl, width: canvas.width, height: canvas.height };
+      let out = canvas;
+      let blob = await enc(out);
+      let factor = 1;
+      while (blob.size > MAX_BYTES && Math.max(out.width, out.height) >= 600) {
+        factor *= 0.85;
+        out = makeCanvas(canvas.width * factor, canvas.height * factor);
+        out.getContext('2d').drawImage(canvas, 0, 0, out.width, out.height);
+        blob = await enc(out);
+      }
+      return { blob, dataUrl, width: out.width, height: out.height };
     }
 
     function showPreview(result, opts) {
@@ -229,10 +239,9 @@ export function capturePhoto({ kind } = {}) {
       body.append(wrap);
       if (opts && opts.note) body.append(el('div', 'cap-msg', opts.note));
       const row = el('div', 'cap-row');
-      row.append(
-        btn('Use photo', 'cap-primary', () => finish(result)),
-        btn('Retake', '', () => showPicker())
-      );
+      row.append(btn('Use photo', 'cap-primary', () => finish(result)));
+      if (opts && opts.original) row.append(btn('Use original', '', () => finish(opts.original)));
+      row.append(btn('Retake', '', () => showPicker()));
       body.append(row);
     }
 
@@ -296,7 +305,7 @@ export function capturePhoto({ kind } = {}) {
         if (isItem) c = trimTransparent(c);
         const result = await pack(c, 'image/png');
         if (!alive()) return;
-        showPreview(result);
+        showPreview(result, { original });
       } catch (e) {
         if (!alive()) return;
         useOriginalUI("Couldn't remove the background. You can still use the original photo.");
