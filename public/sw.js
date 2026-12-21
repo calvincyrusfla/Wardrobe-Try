@@ -1,6 +1,6 @@
 // Caches the app shell only. Never touches /api/ requests or images.
-const CACHE = 'wardrobe-shell-v1';
-const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/api.js', '/capture.js', '/manifest.webmanifest', '/icon.svg'];
+const CACHE = 'wardrobe-shell-v2';
+const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/api.js', '/capture.js', '/outfits.js', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
