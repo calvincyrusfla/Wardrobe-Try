@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Capture demo</title>
+<style>
+body{font:16px system-ui,sans-serif;margin:16px;max-width:480px}
+button{min-height:48px;padding:0 20px;font:inherit;margin:0 8px 8px 0}
+img{max-width:100%;background:repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/20px 20px;border:1px solid #ccc}
+pre{white-space:pre-wrap}
+</style>
+</head>
+<body>
+<h1>Capture demo</h1>
+<button id="item">Capture item</button>
+<button id="body">Capture body</button>
+<pre id="info">No photo yet.</pre>
+<img id="out" alt="" hidden>
+<script type="module">
+import { capturePhoto, newImageId } from './capture.js';
+const info = document.getElementById('info');
+const out = document.getElementById('out');
+async function run(kind) {
+  const r = await capturePhoto({ kind });
+  if (!r) { info.textContent = 'Cancelled (null).'; out.hidden = true; return; }
+  info.textContent = `id ${newImageId()}\n${r.blob.type} ${r.blob.size} bytes\n${r.width}x${r.height}\ntagging dataUrl ${r.dataUrl.length} chars`;
+  out.src = URL.createObjectURL(r.blob);
+  out.hidden = false;
+}
+document.getElementById('item').onclick = () => run('item');
+document.getElementById('body').onclick = () => run('body');
+</script>
+</body>
+</html>
