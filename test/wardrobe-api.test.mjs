@@ -231,6 +231,58 @@ test('deleteItem keeps a photo that is still used elsewhere', () => {
   assert.equal(ok(applyOp(doc, { op: 'deleteItem', id: 'item-1' })).deleteImageId, null);
 });
 
+test('setProfile deletes the replaced or cleared body photo', () => {
+  const { doc } = ok(applyOp(emptyDoc(), { op: 'setProfile', profile: { bodyImageId: IMG_A } }));
+  const replaced = ok(applyOp(doc, { op: 'setProfile', profile: { bodyImageId: IMG_B } }));
+  assert.equal(replaced.deleteImageId, IMG_A);
+  const cleared = ok(applyOp(doc, { op: 'setProfile', profile: { bodyImageId: null } }));
+  assert.equal(cleared.deleteImageId, IMG_A);
+  const same = ok(applyOp(doc, { op: 'setProfile', profile: { bodyImageId: IMG_A } }));
+  assert.equal(same.deleteImageId, null);
+});
+
+test('setProfile keeps a replaced body photo that an item still uses', () => {
+  let { doc } = ok(applyOp(docWithItems(), { op: 'setProfile', profile: { bodyImageId: IMG_A } }));
+  doc = ok(applyOp(doc, { op: 'setProfile', profile: { bodyImageId: IMG_B } })).doc;
+  assert.equal(ok(applyOp(doc, { op: 'setProfile', profile: { bodyImageId: null } })).deleteImageId, null);
+});
+
+test('saveOutfit and deleteOutfit delete an unused try-on photo', () => {
+  const IMG_C = 'image-cccc';
+  const saved = ok(
+    applyOp(emptyDoc(), { op: 'saveOutfit', outfit: { tryOnImageId: IMG_C } }, { newId: () => 'outfit-1' }),
+  );
+  const same = ok(
+    applyOp(saved.doc, { op: 'saveOutfit', outfit: { id: 'outfit-1', tryOnImageId: IMG_C } }),
+  );
+  assert.equal(same.deleteImageId, null);
+  const replaced = ok(
+    applyOp(saved.doc, { op: 'saveOutfit', outfit: { id: 'outfit-1', tryOnImageId: IMG_B } }),
+  );
+  assert.equal(replaced.deleteImageId, IMG_C);
+  const cleared = ok(applyOp(saved.doc, { op: 'saveOutfit', outfit: { id: 'outfit-1' } }));
+  assert.equal(cleared.deleteImageId, IMG_C);
+  const deleted = ok(applyOp(saved.doc, { op: 'deleteOutfit', id: 'outfit-1' }));
+  assert.equal(deleted.deleteImageId, IMG_C);
+});
+
+test('a try-on photo still used elsewhere is not deleted', () => {
+  let doc = ok(applyOp(docWithItems(), { op: 'setProfile', profile: { bodyImageId: IMG_B } })).doc;
+  doc = ok(
+    applyOp(doc, { op: 'saveOutfit', outfit: { tryOnImageId: IMG_A } }, { newId: () => 'o1' }),
+  ).doc;
+  doc = ok(
+    applyOp(doc, { op: 'saveOutfit', outfit: { tryOnImageId: IMG_B } }, { newId: () => 'o2' }),
+  ).doc;
+  // IMG_A is also an item photo, IMG_B is also the body photo.
+  assert.equal(ok(applyOp(doc, { op: 'deleteOutfit', id: 'o1' })).deleteImageId, null);
+  assert.equal(ok(applyOp(doc, { op: 'deleteOutfit', id: 'o2' })).deleteImageId, null);
+  assert.equal(
+    ok(applyOp(doc, { op: 'saveOutfit', outfit: { id: 'o1', tryOnImageId: null } })).deleteImageId,
+    null,
+  );
+});
+
 test('invalid ops are refused with the contract error codes', () => {
   const cases = [
     [null, 400, 'bad_input'],

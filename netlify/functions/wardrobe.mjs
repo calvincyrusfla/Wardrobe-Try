@@ -253,11 +253,17 @@ export function applyOp(doc, body, options = {}) {
     next.rev = doc.rev + 1;
 
     let deleteImageId = null;
+    let removed = null;
     if (body.op === 'deleteItem') {
-      const removed = doc.items.find((i) => i.id === body.id).imageId;
-      // Keep the photo if something else still shows it.
-      if (!imageInUse(next, removed)) deleteImageId = removed;
+      removed = doc.items.find((i) => i.id === body.id).imageId;
+    } else if (body.op === 'setProfile') {
+      removed = doc.profile.bodyImageId;
+    } else if (body.op === 'saveOutfit' || body.op === 'deleteOutfit') {
+      const id = body.op === 'deleteOutfit' ? body.id : body.outfit.id;
+      removed = doc.outfits.find((o) => o.id === id)?.tryOnImageId ?? null;
     }
+    // Keep the photo if something else still shows it.
+    if (removed && !imageInUse(next, removed)) deleteImageId = removed;
     return { doc: next, result, deleteImageId };
   } catch (err) {
     if (err instanceof OpError) return { status: err.status, error: err.code };
