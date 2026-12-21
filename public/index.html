@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2b2f3a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Wardrobe</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="top"><h1 id="title">Closet</h1><div id="topAction"></div></header>
+<main id="view" tabindex="-1"></main>
+<nav class="tabbar" aria-label="Main">
+  <button data-tab="closet" class="tab">Closet</button>
+  <button data-tab="add" class="tab add">+ Add</button>
+  <button data-tab="outfits" class="tab">Outfits</button>
+  <button data-tab="me" class="tab">Me</button>
+</nav>
+<div id="toasts" aria-live="polite"></div>
+<div id="busy" class="busy" hidden><div class="spinner"></div><p id="busyText"></p></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
