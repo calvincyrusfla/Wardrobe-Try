@@ -1,5 +1,6 @@
 import { getAll, op, putImage, imageUrl, tag } from './api.js';
 import { capturePhoto, newImageId } from './capture.js';
+import { mountOutfits } from './outfits.js';
 
 const CATS = [['jacket', 'Jackets'], ['sweater', 'Sweaters'], ['top', 'Tops'], ['pants', 'Pants'], ['shoes', 'Shoes'], ['other', 'Other']];
 const SEASONS = ['spring', 'summer', 'fall', 'winter'];
@@ -58,16 +59,20 @@ async function load() {
   } catch (e) {
     state.error = errText(e);
   }
-  render();
+  render(true);
 }
 
 // ---------- routing / chrome ----------
-function setTab(t) { state.tab = t; state.detailId = null; render(); window.scrollTo(0, 0); }
+let outfitsMounted = false;
+function setTab(t) { state.tab = t; state.detailId = null; outfitsMounted = false; render(true); window.scrollTo(0, 0); }
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
   if (b.dataset.tab === 'add') startAdd(); else setTab(b.dataset.tab);
 }));
 
-function render() {
+function render(force) {
+  // Background work must not wipe an open outfit editor.
+  if (force !== true && state.loaded && state.tab === 'outfits' && outfitsMounted) return;
+  if (state.tab !== 'outfits') outfitsMounted = false;
   document.querySelectorAll('.tab').forEach((b) => {
     if (b.dataset.tab === state.tab && !state.detailId) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
@@ -182,47 +187,54 @@ async function startAdd() {
   try {
     const shot = await capturePhoto({ kind: 'item' });
     if (!shot) return;
-    const imageId = newImageId();
-    busy('Saving photo…');
-    try { await putImage(imageId, shot.blob); } catch (e) { busy(''); toast('Photo upload failed. ' + errText(e)); return; }
     busy('Reading the garment…');
     let tags = normaliseTags({});
     let tagFailed = false;
     try { tags = normaliseTags(await tag(shot.dataUrl)); } catch { tagFailed = true; }
     busy('');
-    showReview(imageId, tags, tagFailed);
+    showReview({ shot, tagFailed, url: URL.createObjectURL(shot.blob), imageId: null }, tags);
   } finally {
     busy('');
     adding = false;
   }
 }
 
-function showReview(imageId, tags, tagFailed) {
+// rv = { shot, tagFailed, url (object URL of the photo), imageId (set once uploaded) }
+function showReview(rv, tags) {
   state.detailId = null;
   document.querySelectorAll('.tab').forEach((b) => b.removeAttribute('aria-current'));
   $('#title').textContent = 'Review item';
-  $('#topAction').replaceChildren(h('button', { class: 'btn ghost', text: 'Discard', onclick: () => setTab('closet') }));
-  view.replaceChildren(
-    h('div', { class: 'big' }, thumb(imageId, 'New item')),
-    tagFailed ? h('p', { class: 'note', text: 'Auto-tagging isn’t available right now. Fill in the tags yourself and save.' }) : null,
-    itemForm(tags, (v) => saveNew(imageId, v), 'Save to closet'));
+  $('#topAction').replaceChildren(h('button', {
+    class: 'btn ghost', text: 'Discard',
+    onclick: () => { URL.revokeObjectURL(rv.url); setTab('closet'); },
+  }));
+  view.replaceChildren(...[
+    h('div', { class: 'big' }, h('img', { src: rv.url, alt: 'New item' })),
+    rv.tagFailed ? h('p', { class: 'note', text: 'Auto-tagging isn’t available right now. Fill in the tags yourself and save.' }) : null,
+    itemForm(tags, (v) => saveNew(rv, v), 'Save to closet'),
+  ].filter(Boolean));
   window.scrollTo(0, 0);
 }
 
-async function saveNew(imageId, v) {
-  const tmp = { id: 'tmp-' + Math.random().toString(36).slice(2), kind: 'item', imageId, ...v, pending: true };
-  state.items.unshift(tmp);
-  state.cat = 'all'; state.colour = ''; state.season = '';
-  setTab('closet');
+async function saveNew(rv, v) {
+  busy('Saving…');
   try {
-    const r = await op({ op: 'addItem', item: { kind: 'item', imageId, ...v } });
-    const i = state.items.findIndex((x) => x.id === tmp.id);
-    if (i >= 0) state.items[i] = r.item;
+    if (!rv.imageId) {
+      const id = newImageId();
+      await putImage(id, rv.shot.blob);
+      rv.imageId = id;
+    }
+    const r = await op({ op: 'addItem', item: { kind: 'item', imageId: rv.imageId, ...v } });
+    state.items.unshift(r.item);
+    state.cat = 'all'; state.colour = ''; state.season = '';
+    URL.revokeObjectURL(rv.url);
+    busy('');
+    setTab('closet');
   } catch (e) {
-    state.items = state.items.filter((x) => x.id !== tmp.id);
+    busy('');
     toast('Couldn’t save the item. ' + errText(e));
+    showReview(rv, v);
   }
-  render();
 }
 
 // ---------- detail ----------
@@ -260,13 +272,22 @@ async function removeItem(id) {
   const before = state.items[i];
   state.items.splice(i, 1);
   setTab('closet');
+  let deleted = true;
   try {
     await op({ op: 'deleteItem', id });
   } catch (e) {
     if (!e || e.code !== 'not_found') {
+      deleted = false;
       state.items.splice(Math.min(i, state.items.length), 0, before);
       toast('Couldn’t delete the item. ' + errText(e));
     }
+  }
+  if (deleted) {
+    state.outfits = state.outfits.map((o) => {
+      const placements = { ...(o.placements || {}) };
+      delete placements[id];
+      return { ...o, itemIds: (o.itemIds || []).filter((x) => x !== id), placements };
+    });
   }
   render();
 }
@@ -304,7 +325,36 @@ async function takeBody() {
 // ---------- outfits ----------
 function renderOutfits() {
   $('#title').textContent = 'Outfits';
-  view.append(h('div', { class: 'empty' }, h('h2', { text: 'Outfit builder coming next' }), h('p', { text: 'Soon you’ll be able to lay items over your photo and save outfits here.' })));
+  outfitsMounted = true;
+  mountOutfits(view, {
+    items: state.items.filter((i) => !i.pending),
+    outfits: state.outfits,
+    bodyImageId: state.profile && state.profile.bodyImageId,
+    imageUrl,
+    async saveOutfit(outfit) {
+      try {
+        const r = await op({ op: 'saveOutfit', outfit });
+        const saved = r.outfit;
+        const i = state.outfits.findIndex((x) => x.id === saved.id);
+        if (i >= 0) state.outfits[i] = saved; else state.outfits.push(saved);
+        return saved;
+      } catch (e) {
+        throw new Error(errText(e));
+      }
+    },
+    async deleteOutfit(id) {
+      try {
+        await op({ op: 'deleteOutfit', id });
+      } catch (e) {
+        if (!e || e.code !== 'not_found') throw new Error(errText(e));
+      }
+      state.outfits = state.outfits.filter((x) => x.id !== id);
+    },
+    toast,
+    setTitle: (text) => { $('#title').textContent = text; },
+    setTopAction: (el) => { $('#topAction').replaceChildren(...(el ? [el] : [])); },
+    goToMe: () => setTab('me'),
+  });
 }
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
